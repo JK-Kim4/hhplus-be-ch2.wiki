@@ -41,7 +41,7 @@
 ### 4.1 실시간 집계 Key 설계 및 데이터 적재
 
   
-![누계 시점 ](https://www.notion.so/image/attachment%3A692ea6f5-5028-4a5d-b85f-6746046544cc%3A%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA_2025-05-15_%E1%84%8B%E1%85%A9%E1%84%8C%E1%85%A5%E1%86%AB_1.55.41.png?table=block&id=1f38fb1f-6fe4-802f-8d62-f51e767e7fd5&spaceId=ed336b09-cc6c-4528-9ffa-afe47475df4f&width=2000&userId=2c90e172-c2e4-4562-a50a-e3a3f7ac14da&cache=v2)
+![누계 시점 ](https://github.com/JK-Kim4/hhplus-be-ch2/blob/main/docs/%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA%202025-05-15%20%E1%84%8B%E1%85%A9%E1%84%8C%E1%85%A5%E1%86%AB%201.55.41.png)
 
 
 * 실시간 판매량을 집계하기 위한 Key 형식:
@@ -70,7 +70,7 @@ public void trackSales(JoinPoint joinPoint) {
 * 상품 정보를 DB에서 조회 후 캐싱 (TTL: 30분)
 * 판매 데이터 미존재 시, 최근 3일 랭킹 정보 기반 대체
 
-![TTL](https://www.notion.so/image/attachment%3A6de33e10-991c-43bd-9691-c7b72945441d%3A%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA_2025-05-15_%E1%84%8B%E1%85%A9%E1%84%8C%E1%85%A5%E1%86%AB_2.27.21.png?table=block&id=1f38fb1f-6fe4-808e-95b1-ea936ef69efe&spaceId=ed336b09-cc6c-4528-9ffa-afe47475df4f&width=2000&userId=2c90e172-c2e4-4562-a50a-e3a3f7ac14da&cache=v2)
+![TTL](https://github.com/JK-Kim4/hhplus-be-ch2/blob/main/docs/%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA%202025-05-15%20%E1%84%8B%E1%85%A9%E1%84%8C%E1%85%A5%E1%86%AB%202.27.21.png)
 
 ```java
 private ProductInfo.Ranks fetchRankFromRedis(String key) {
