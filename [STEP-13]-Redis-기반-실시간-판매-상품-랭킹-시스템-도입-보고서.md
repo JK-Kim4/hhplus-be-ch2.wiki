@@ -45,7 +45,7 @@
 * Redis Sorted Set을 사용하여 `productId`를 member로, `판매 수량`을 score로 저장
 * 데이터 적재 시점은 결제 트랜잭션 종료 이후로 제한 (rollback 방지)
 
-![](https://www.notion.so/image/attachment%3A692ea6f5-5028-4a5d-b85f-6746046544cc%3A%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA_2025-05-15_%E1%84%8B%E1%85%A9%E1%84%8C%E1%85%A5%E1%86%AB_1.55.41.png?table=block&id=1f38fb1f-6fe4-802f-8d62-f51e767e7fd5&spaceId=ed336b09-cc6c-4528-9ffa-afe47475df4f&width=2000&userId=2c90e172-c2e4-4562-a50a-e3a3f7ac14da&cache=v2)
+
 
 ```java
 @AfterReturning(pointcut = "@annotation(TrackSales)")
@@ -79,8 +79,6 @@ private ProductInfo.Ranks fetchRankFromRedis(String key) {
 ```
 
 ### 4.3 영속화 및 TTL 관리 전략
-
-![](https://www.notion.so/image/attachment%3A6de33e10-991c-43bd-9691-c7b72945441d%3A%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA_2025-05-15_%E1%84%8B%E1%85%A9%E1%84%8C%E1%85%A5%E1%86%AB_2.27.21.png?table=block&id=1f38fb1f-6fe4-808e-95b1-ea936ef69efe&spaceId=ed336b09-cc6c-4528-9ffa-afe47475df4f&width=2000&userId=2c90e172-c2e4-4562-a50a-e3a3f7ac14da&cache=v2)
 
 * 매일 00:10에 전일 데이터 RDB로 영속화
 * TTL 25시간 설정 (자정 이후 데이터 누락 방지)
