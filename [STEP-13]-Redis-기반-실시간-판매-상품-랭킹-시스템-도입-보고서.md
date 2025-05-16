@@ -41,7 +41,7 @@
 ### 4.1 실시간 집계 Key 설계 및 데이터 적재
 
   
-![누계 시점 ](https://github.com/JK-Kim4/hhplus-be-ch2/blob/main/docs/%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA%202025-05-15%20%E1%84%8B%E1%85%A9%E1%84%8C%E1%85%A5%E1%86%AB%201.55.41.png)
+![누계 시점 ](https://github.com/JK-Kim4/hhplus-be-ch2/blob/main/docs/step13-transaction.png)
 
 
 * 실시간 판매량을 집계하기 위한 Key 형식:
@@ -70,7 +70,7 @@ public void trackSales(JoinPoint joinPoint) {
 * 상품 정보를 DB에서 조회 후 캐싱 (TTL: 30분)
 * 판매 데이터 미존재 시, 최근 3일 랭킹 정보 기반 대체
 
-![TTL](https://github.com/JK-Kim4/hhplus-be-ch2/blob/main/docs/%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA%202025-05-15%20%E1%84%8B%E1%85%A9%E1%84%8C%E1%85%A5%E1%86%AB%202.27.21.png)
+![TTL](https://github.com/JK-Kim4/hhplus-be-ch2/blob/main/docs/step13-ttl.png)
 
 ```java
 private ProductInfo.Ranks fetchRankFromRedis(String key) {
