@@ -41,9 +41,13 @@
 
 기존 구조는 다음과 같은 한계가 있습니다:
 
-* 복합 쿼리 기반 구조 → 성능 저하 및 응답 지연
-* 수천 명 동시 발급 요청 → 경합 증가
-* 확장성 부족 → 이벤트 실패 위험 증가
+![asis](https://github.com/JK-Kim4/hhplus-be-ch2/blob/main/docs/step14-asis)
+
+
+* 수천 명 이상의 사용자가 동시에 발급 요청
+* 쿠폰 재고 감소 및 중복 발급 검증 등 조회 로직과 쿠폰 발급 쓰기 로직이 동일 트랜잭션에서 동작
+* 성능 저하 및 응답 지연
+* 시스템 확장 한계로 인한 이벤트 실패 위험
 
 이에 따라, **고속 처리**와 **유연한 구조**를 지원하는 **Redis 기반 아키텍처** 도입을 추진합니다.
 
@@ -61,6 +65,8 @@ Redis는 인메모리 기반으로 빠른 응답이 가능하고 다양한 자�
   * `coupon:request:{couponId}` → member: userId, score: currentTimeMillis
 
 ### 3.3 주요 처리 흐름
+
+![tobe](https://github.com/JK-Kim4/hhplus-be-ch2/blob/main/docs/step14-tobe.png)
 
 #### (1) 유효 쿠폰 여부 검증
 
@@ -83,20 +89,51 @@ redisZSetStore.add("coupon:request:{couponId}", userId, currentTimeMillis);
 #### (4) 1초 간격 스케줄링 처리
 
 ```java
+//CouponScheduler.java
 @Scheduled(cron = "*/1 * * * * *")
-public void issueCouponApplicantFromRedis();
+public void issueCouponApplicantFromRedis(){couponFacade.issueCouponsFromRedisApplicants();};
+
+//CouponFacade.java
+public void issueCouponsFromRedisApplicants(){
+    //발급 가능 쿠폰 Id 조회
+    CouponInfo.AvailableCouponIds availableCouponIds = couponService.getIssuableCouponIds();
+
+    //발급 가능 쿠폰이 존재하지 않을 경우 탈출
+    if(availableCouponIds.getCouponIds().isEmpty()){return;}
+
+    //Redis Member 조회
+    for(Long couponId : availableCouponIds.getCouponIds()){
+        Integer availableQuantity = couponService.getAvailableQuantityByCouponId(couponId);
+        CouponInfo.FetchFromRedis fetchFromRedis = redisCouponService.fetchApplicantsFromRedis(CouponCommand.FetchFromRedis.of(couponId, availableQuantity));
+
+    couponService.issueCouponsToApplicants(couponId, fetchFromRedis.getApplicants());
+  }
+}
+
 ```
 
-* 발급 가능 쿠폰 수량, 만료일 DB 조회
-* Redis ZSET의 요청자 리스트 조회
-* 실제 발급 처리 및 DB 저장
+1. **(RDB)** 잔여 쿠폰 수량(int)과 쿠폰 만료일(LocalDate)을 확인하여 현재 시점에서 발급 가능한 쿠폰의 목록을 조회합니다.
+2. **(Redis)** 쿠폰 고유 번호에 해당하는 `coupon:request` 등록 member 목록을 쿠폰 잔여 수량 만큼 조회
+    1. member 조회 시점에서 ZSET의 값은 score기준 오름차순 정렬하여 발급 요청자의 순서를 보장함
+3. **(RDB)** 발급 쿠폰 생성 및 DB 영속화(실제 발급 처리)
 
 #### (5) 매일 1:00 만료 쿠폰 정리
 
 ```java
+//CouponScheduler.java
 @Scheduled(cron = "0 0 1 * * *")
-public void deleteExpiredCouponKey();
+public void deleteExpiredCouponKey(){couponFacade.deleteExpiredRedisCouponKeys();}
+
+//CouponFacade.java
+public void deleteExpiredRedisCouponKeys(){
+     CouponInfo.ExpiredCouponIds expiredCouponIds = couponService.getExpiredCouponIds();
+     for(Long couponId : expiredCouponIds.getCouponIds()){
+        redisCouponService.deleteRedisCouponKey(CouponCommand.DeleteKey.of(couponId));
+    }
+}
 ```
+1. **(RDB)** 발급 불가능(만료된) 쿠폰의 목록을 조회합니다.
+2. **(Redis)** 조회된 쿠폰의 고유번호에 해당하는 선착순 쿠폰 Key를 삭제합니다.
 
 ## 4. 한계점 및 보완 계획
 
@@ -115,33 +152,6 @@ public void deleteExpiredCouponKey();
 
 ## 5. 결론
 
-* **동시성 향상**: 수천 건의 요청 처리 가능
-* **DB 부하 감소**: 요청 처리 분산
-* **확장성 및 실시간성 확보**: 안정적 이벤트 대응
-
-Redis는 중장기적으로 이벤트 기반 구조 고도화, 분산 처리 확장, 비동기 처리 구조 전환의 기반이 될 수 있습니다.
-
-## 부록: 쿠폰 발급 로직 개요
-
-### Redis 발급 처리
-
-```text
-SET coupon:{couponId}:count 100
-SADD coupon:{couponId}:issuedUsers {userId} // 중복 여부 확인
-DECR coupon:{couponId}:count // 수량 차감
-```
-
-### DB 반영 전략
-
-* 수량 0일 때 DB에 발급 대상 일괄 저장 OR
-* @Scheduled 등으로 주기적 DB 저장 처리
-
-### TTL 전략
-
-* TTL 미사용
-* 일배치를 통해 coupon:{couponId}\:count <= 0 인 키 삭제
-
-### 원자성 보장
-
-* Lua 스크립트를 사용해 원자성 확보 가능
-* 기존 분산락으로도 보장 가능하나 처리 복잡도 고려 필요
+Redis 기반 아키텍처 도입은 선착순 쿠폰 발급 처리의 병목 문제를 해결하고, 시스템의 실시간성과 확장성을 대폭 향상시킬 수 있는 방안입니다.   
+대규모 이벤트 트래픽을 효과적으로 수용하며, 기존 RDB 방식보다 빠른 응답을 제공할 수 있습니다. 특히, 요청 분산 및 중복 검증을 Redis에 위임함으로써 전체 시스템의 안정성이 높아집니다.  
+**다만** Redis의 비영속성과 스케줄러 기반 처리의 한계를 고려하여 보완 전략을 병행해야 합니다. 이를 통해 단기적인 성능 개선은 물론, 중장기적인 이벤트 기반 구조 고도화의 기반을 마련할 수 있습니다.
