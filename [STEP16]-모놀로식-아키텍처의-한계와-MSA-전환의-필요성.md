@@ -38,7 +38,7 @@
 - **바운디드 컨텍스트(Bounded Context) 설정**: 도메인 주도 설계(DDD)를 기반으로 각 서비스의 책임과 데이터 경계를 명확히 설정
 - **독립 배포 및 운영**: 각 서비스는 독립적인 코드베이스와 데이터 저장소를 가지고 배포 및 운영됨
 
-![msa](/images/msa.png)
+![msa](./images/msa.png)
 
 > 구성 원칙: 단일 서비스 = 단일 애플리케이션 + 단일 데이터베이스
 > 
@@ -62,7 +62,7 @@ MSA는 각 서비스가 별도의 데이터베이스를 가지므로, 하나의 
 
 ### 예시: 결제 처리 흐름 (단일 트랜잭션 vs. 분리 트랜잭션)
 
-![fail_transaction.png](/images/fail_transaction.png)
+![fail_transaction.png](./images/fail_transaction.png)
 
 | **항목** | **단일 트랜잭션** | **마이크로서비스 (분리 트랜잭션)** |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ MSA는 각 서비스가 별도의 데이터베이스를 가지므로, 하나의 
 
 ### 5.1 2PC (Two-Phase Commit)
 
-![2pc.png](/images/2pc.png)
+![2pc.png](./images/2pc.png)
 
 - 중앙 Coordinator를 두고, 모든 트랜잭션 참여자의 상태를 조율
 - 원자성 보장 가능
