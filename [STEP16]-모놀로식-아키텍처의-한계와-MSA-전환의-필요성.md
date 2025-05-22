@@ -204,14 +204,14 @@ MSA는 각 서비스가 별도의 데이터베이스를 가지므로, 하나의 
 
 ### 6.6 재설계된 이벤트 흐름 및 책임 분리
 
-| 단계 | 트리거 서비스 | 수행 책임 | 트랜잭션 방식 | 보상 처리 |
-| --- | --- | --- | --- | --- |
-| ① 결제 요청 수신 | PaymentContext | 결제 생성, 상태 `PENDING` | 단독 트랜잭션 | - |
-| ② 주문 상품 재고 차감 요청 | → OrderContext | 주문 상품 조회 및 검증 | 비동기 이벤트 | 결제 상태 `FAILED` |
-| ③ 재고 차감 요청 | → ProductContext | 재고 차감 | 비동기 이벤트 | 결제 상태 `FAILED` |
-| ④ 포인트 차감 요청 | → UserContext | 포인트 출금 | 비동기 이벤트 | 결제 상태 `FAILED` |
-| ⑤ 결제 확정 | → PaymentContext | 결제 상태 `COMPLETED`, 이력 저장 | 단독 트랜잭션 | 재고 복구 등 |
-| ⑥ 외부 전송 | PaymentContext | PG사 등 데이터 전송 | 비동기 이벤트 | 로깅 또는 알림 |
+| 단계               | 트리거 서비스                       | 수행 책임 | 트랜잭션 방식 | 보상 처리 |
+|------------------|-------------------------------| --- | --- | --- |
+| ① 결제 요청 수신       | PaymentContext                | 결제 생성, 상태 `PENDING` | 단독 트랜잭션 | - |
+| ② 주문 상품 재고 차감 요청 | PaymentContext → OrderContext | 주문 상품 조회 및 검증 | 비동기 이벤트 | 결제 상태 `FAILED` |
+| ③ 상품 재고 차감 요청    | OrderContext → ProductContext | 재고 차감 | 비동기 이벤트 | 결제 상태 `FAILED` |
+| ④ 포인트 차감 요청      | ProductContext → UserContext  | 포인트 출금 | 비동기 이벤트 | 결제 상태 `FAILED` |
+| ⑤ 결제 확정          | UserContext → PaymentContext  | 결제 상태 `COMPLETED`, 이력 저장 | 단독 트랜잭션 | 재고 복구 등 |
+| ⑥ 외부 전송          | PaymentContext                | PG사 등 데이터 전송 | 비동기 이벤트 | 로깅 또는 알림 |
 
 ---
 
