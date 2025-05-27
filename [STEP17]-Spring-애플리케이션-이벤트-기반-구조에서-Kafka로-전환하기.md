@@ -261,18 +261,19 @@ Retry는 "회복 가능한 오류"에 매우 효과적이지만, 무제한 재�
 **DLQ가 추가된 Consumer.listen()**
 
 ```java
-@KafkaListener(
-          topics = KafkaTopics.PAYMENT_COMPLETED_TOPIC,
-          groupId = KafkaConsumerGroups.PAYMENT_COMPLETE_GROUP)
-public void listen(PaymentCompletedEvent event) {
-    try {
-        paymentDataSender.sendWithRetry(event);
-    }catch (Exception e){
-        // DLQ 전송
-        kafkaTemplate.send(KafkaTopics.PAYMENT_COMPLETED_DLQ, event);
-        logger.error("Failed to process payment event. Sent to DLQ. Event: {}, Error: {}", event, e.getMessage(), e);
+    @KafkaListener(
+            topics = KafkaTopics.PAYMENT_COMPLETED_TOPIC,
+            groupId = KafkaConsumerGroups.PAYMENT_COMPLETE_GROUP)
+    public void listen(PaymentCompletedEvent event) {
+        try {
+            paymentDataSender.sendWithRetry(event);
+        }catch (Exception e){
+            // DLQ 전송
+            paymentEventPublisher.fail(event);
+            // 필요 시 로그 기록
+            logger.error("Failed to process payment event. Sent to DLQ. Event: {}, Error: {}", event, e.getMessage(), e);
+        }
     }
-}
 ```
 
 ## 마무리: 이벤트 기반 아키텍처의 다음 단계
