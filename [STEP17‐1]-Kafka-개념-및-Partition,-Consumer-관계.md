@@ -82,7 +82,9 @@ Kafka는 고성능의 분산 메시지 큐 시스템으로, 대용량 데이터�
 
 ## 8. Partition : Consumer 관계별 처리 형태
 
-Kafka에서 가장 중요한 구조적 개념 중 하나는 Partition과 Consumer의 관계입니다. 다음은 그 조합에 따른 메시지 처리 방식입니다.
+Kafka에서 가장 중요한 구조적 개념 중 하나는 Partition과 Consumer의 관계입니다.
+Partition 하나는 동일 Group 내 하나의 Consumer만 읽을 수 있음을 우선은 이해해야합니다. 
+다음은 그 조합에 따른 메시지 처리 방식입니다.
 
 | Partition 수 | Consumer 수 | 처리 구조 설명 |
 |--------------|--------------|----------------|
