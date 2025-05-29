@@ -1,4 +1,4 @@
-# [STEP17] Spring 애플리케이션 이벤트 기반 구조에서 Kafka로 전환하기
+# [STEP17‐2] Spring 애플리케이션 이벤트 기반 구조에서 Kafka로 전환하기
 
 지난 8주차 과정에서는 결제 처리 로직에서 부가 기능에 해당하는 **데이터플랫폼 전송 로직**을 분리하기 위해 Spring의 **애플리케이션 이벤트(ApplicationEventPublisher)** 기능을 도입했습니다.
 
