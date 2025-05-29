@@ -24,7 +24,7 @@ Kafka는 고성능의 분산 메시지 큐 시스템으로, 대용량 데이터�
 
 ## 2. Kafka 아키텍처 구성도
 
-> ![Kafka architecture](attachment:3471759b-916e-4f07-a1cb-22faf0316e14:kafka-arch.png)
+> ![Kafka architecture](/images/step17-kafka.png)
 
 ---
 
