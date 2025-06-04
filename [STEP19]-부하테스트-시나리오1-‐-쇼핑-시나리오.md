@@ -1,210 +1,211 @@
-# 부하테스트 시나리오1 - 쇼핑 시나리오
+# [STEP19] 이커머스 서비스 부하 테스트
 
-> DAU 5,000(MAU 1,500,000)을 기준으로 이커머스 서비스에서 일반적으로 수행되는 일련의
-`상품 목록 조회 → 주문 생성 → 결제 처리` 과정을 하나의 시나리오로 작성하여 요청에 대한 처리 능력 및 안정성을 검증하고자 테스트를 진행하였습니다.
-> 
+## 1. 서론
 
----
+### 1.1 테스트 목적
 
-## 1. 요약 (Executive Summary)
+본 부하 테스트는 신규 이커머스 서비스의 주요 API에 대한 부하 처리 능력과 응답 성능을 사전 검증하기 위해 진행되었습니다.
 
-- **테스트 목적**: 쇼핑 과정 전 구간의 동시 접속 300 VU 처리 능력 및 안정성 검증
-- **주요 시나리오**: 상품 목록 조회(95 %) → 주문 생성(약 4 %) → 결제(주문 성공 건 대상)
-- **핵심 지표 결과**:
-    - *p95 응답시간*: **13 ms** (목표 ≤ 250 ms) – ✅ **Pass**
-    - *오류율*: **0 %** (목표 < 1 %) – ✅ **Pass**
-- **결론**: 현재 스테이징 환경 기준으로 목표 임계값 대비 여유가 크며, 300 VU 부하에서도 안정적인 처리 성능을 확인했습니다. 단, 실제 운영 트래픽·네트워크 특성과 모니터링 지표(리소스 사용률)는 별도 확인이 필요합니다.
+해당 테스트는 실제 운영환경과 동일하지 않은 **개발 환경에서 수행**되었으며, **결과 지표는 단순 참고용으로 활용**됩니다.
 
----
+**운영 서비스 배포 전에는 운영 환경과 동일한 인프라 및 네트워크 구성을 기반으로 별도의 검증 테스트가 반드시 필요합니다.**
 
-## 2. 테스트 목표 및 범위
+### 1.2 테스트 환경
 
-| 항목 | 내용 |
-| --- | --- |
-| **측정 목표** | 주문/결제 전체 플로우 p95 ≤ 250 ms, 오류율 < 1 % |
-| **부하 모델** | 최대 300 VU (동접 사용자), 5 분 내 램프업 후 3 분 steady |
-| **비교 대상** | 캐시·DB 튜닝 전후 **비교 없음** (Baseline 측정) |
+### 테스트 실행 환경
 
----
+- 테스트 방식: 단일 PC 기반 로컬 테스트
+- 테스트 도구: K6
+- 테스트 머신 사양: Apple M1 Pro (10-Core CPU / 16GB RAM)
 
-## 3. 테스트 환경
+### API 서버 구성
 
-- **애플리케이션 서버**: Spring Boot 3.2 (JDK 17) on Docker / Mac M4 air 16 GB (로컬)
-- **DB / 캐시**: MySQL 8.0, Redis 7.2 (Docker compose)
-- **테스트 툴**: k6 (CLI) + InfluxDB + Grafana (시각화)
-- **네트워크**: Docker 브리지 네트워크 (localhost ↔ container)
+- 구동 방식: Docker Container
+- 리소스 제한: 2 vCPU, 4GB Memory (Docker CPU/Memory 제한 적용)
+- 네트워크 구성: Docker Network 내 컨테이너 간 통신
 
-> 주의: 로컬 환경의 CPU/메모리 사용률은 컨테이너 제한을 두지 않아 운영과 다를 수 있음.
-> 
-- 테스트 스크립트 보기
-    
-    ```jsx
-    import http from 'k6/http';
-    import { check, sleep } from 'k6';
-    import { SharedArray } from 'k6/data';
-    import { Counter } from 'k6/metrics';
-    
-    // 주문 데이터 로드 (파일명 주의: order_create_request.json)
-    const orderPayloads = new SharedArray('Order Payloads', () => {
-        return JSON.parse(open('./dummy_request/order_create_request.json'));
-    });
-    
-    const BASE_URL = 'http://localhost:8080';  // ✅ 실제 서버 주소로 교체 필요
-    const PRODUCT_API = '/api/v1/products';
-    const ORDER_API = '/api/v1/orders';
-    const PAYMENT_API = '/api/v1/payments';
-    
-    const LIMIT = 30;
-    const MAX_PAGE = 30;  // offset: 0 ~ 29 까지만 사용
-    const totalOrders = orderPayloads.length;
-    
-    const errors = new Counter('errors');  // custom metric 등록
-    const orderIndexCounter = new Counter('order_index_usage');
-    
-    // 주문 데이터 순서대로 소진 (Thread-safe X — 단일 VU 기준에선 충분)
-    function getNextOrder() {
-        const index = (__VU - 1) * 10000 + __ITER;
-        if (index >= totalOrders) {
-            return null;
-        }
-        orderIndexCounter.add(1);
-        return orderPayloads[index];
-    }
-    
-    const STEADY_VUS_LOAD = 300;
-    
-    export let options = {
-        stages: [
-            { duration: '20s', target: Math.ceil(STEADY_VUS_LOAD * 0.25) },
-            { duration: '20s', target: Math.ceil(STEADY_VUS_LOAD * 0.50) },
-            { duration: '20s', target: Math.ceil(STEADY_VUS_LOAD * 0.75) },
-            { duration: '3m', target: STEADY_VUS_LOAD },
-            { duration: '1m',  target: 0 },
-        ],
-        thresholds: {
-            http_req_duration: ['p(95)<250'],
-            http_req_failed:   ['rate<0.01'], // 오류률 1% 미만
-        }
-    };
-    
-    export default function () {
-        // 상품 목록 조회
-        const offset = Math.floor(Math.random() * MAX_PAGE) * LIMIT;
-        const res = http.get(`${BASE_URL}${PRODUCT_API}?offset=${offset}&limit=${LIMIT}`);
-        const isProductSuccess = check(res, { 'product list 200': (r) => r.status === 200 });
-    
-        if (!isProductSuccess) {
-            errors.add(1);
-        }
-    
-        // 구매 전환률 4%
-        if (Math.random() < 0.04) {
-            const order = getNextOrder();
-    
-            if (order != null) {
-                const resOrder = http.post(`${BASE_URL}${ORDER_API}`, JSON.stringify(order), {
-                    headers: { 'Content-Type': 'application/json' }
-                });
-    
-                const isOrderSuccess = check(resOrder, { 'order create 200': (r) => r.status === 200 });
-    
-                if (!isOrderSuccess) {
-                    console.error(`❌ Order Create Failed - Status: ${resOrder.status}, Body: ${resOrder.body}`);
-                    errors.add(1);
-                    return;
-                }
-    
-                // 주문 생성 성공 시 → 결제 처리 수행
-                try {
-                    const orderResponse = JSON.parse(resOrder.body);
-                    const paymentPayload = {
-                        orderId: orderResponse.orderId,
-                        userId: order.userId
-                    };
-    
-                    const resPayment = http.post(`${BASE_URL}${PAYMENT_API}`, JSON.stringify(paymentPayload), {
-                        headers: { 'Content-Type': 'application/json' }
-                    });
-    
-                    const isPaymentSuccess = check(resPayment, { 'payment 200': (r) => r.status === 200 });
-                    if (!isPaymentSuccess) {
-                        console.error(`❌ Payment Failed - Status: ${resPayment.status}, Body: ${resPayment.body}, OrderId: ${paymentPayload.orderId}, UserId: ${paymentPayload.userId}}`);
-                        errors.add(1);
-                    }
-                } catch (e) {
-                    console.error("Failed to parse order response:", e);
-                    errors.add(1);
-                }
-            }
-        }
-    
-        sleep(1);  // 사용자 대기시간
-    }
-    
-    ```
-    
+### 백엔드 인프라 구성 (Docker Container)
 
----
-
-## 4. 시나리오 & 워크로드 모델
-
-| 단계 | VU 구간 (단계별) | 지속 시간 |
+| 구성 요소 | 이미지 | 비고 |
 | --- | --- | --- |
-| Ramp‑up 25 % | 0 → 75 VU | 20 s |
-| Ramp‑up 50 % | 75 → 150 VU | 20 s |
-| Ramp‑up 75 % | 150 → 225 VU | 20 s |
-| Steady | 225 → 300 VU | 3 m |
-| Ramp‑down | 300 → 0 VU | 1 m |
+| Redis | redis:7 | Docker 기반 |
+| MySQL | mysql:8.0 | Docker 기반 |
+| Kafka | confluentinc/cp-kafka:latest | Docker 기반 |
 
-> 상품 목록 조회 요청 중 실제 구매 전환률 4%로 가정하여 주문 및 결제 처리 수행
-> 
+### 1.3 가정된 서비스 규모 및 부하 기준 설정
 
----
+본 테스트에서는 신규 이커머스 서비스의 초기 운영 상황을 가정하여 다음과 같이 부하 수준을 설정하였습니다.
 
-## 5. 메트릭 & 임계값 (Thresholds)
+- **MAU (Monthly Active Users)**: 500,000명 (가정)
+- **DAU/MAU 비율**: 10% → **DAU (Daily Active Users)**: 약 50,000명
 
-| 지표 | 임계값 |
+이를 기반으로 예상되는 동시 사용자 수 및 트래픽 수준을 다음과 같이 산정하였습니다:
+
+| 테스트 목적 | 예상 부하 수준 |
 | --- | --- |
-| `http_req_duration` (p95) | ≤ 250 ms |
-| `http_req_failed` (rate) | < 1 % |
+| 정상 부하 (정규 운영 시뮬레이션) | 1,000 VU |
+| 피크 부하 (이벤트 대응 시뮬레이션) | 3,500 VU |
+
+해당 수치를 기반으로 각 시나리오별 부하 테스트를 구성하였으며, 실제 운영 시의 트래픽 패턴을 최대한 반영하여 시뮬레이션을 진행하였습니다.
 
 ---
 
-## 6. 결과 요약 (Test Results Overview)
+---
 
-| 지표 | 목표 | 관측치 | 상태 |
+## 2. 테스트 시나리오
+
+이번 부하 테스트는 서비스의 주요 시나리오를 기반으로 총 2개의 시나리오로 구성하여 진행하였습니다. 각각의 시나리오는 실서비스에서 발생할 수 있는 트래픽 유형과 처리 흐름을 고려하여 설계되었습니다.
+
+---
+
+### 2.1 시나리오 1 — 상품 구매 프로세스 검증 (Load/Stress Test)
+
+### 시나리오 목적
+
+- 일반적인 상품 구매 흐름에서 부하 상황에서도 시스템이 정상적으로 상품 조회, 주문 생성, 결제 처리까지 완료할 수 있는지 검증합니다.
+
+### 테스트 흐름
+
+```sql
+상품 목록 조회 → 구매 전환 (4%) → 주문 생성 → 결제 처리
+```
+
+### 테스트 대상 API
+
+| 단계 | API | URI | 비고                             |
+| --- | --- | --- |--------------------------------|
+| 1 | 상품 목록 조회 | `/api/v1/products?offset={offset}&limit=30` | Redis 캐시 적용 (wram-up 시 데이터 캐싱) |
+| 2 | 주문 생성 | `/api/v1/orders` |                                |
+| 3 | 결제 처리 | `/api/v1/payments` |                                |
+
+### 테스트 데이터
+
+- 상품 데이터: 300,000건 (Product Table)
+- 페이징 조회: offset / limit 기반 (limit: 30, offset: 랜덤)
+
+### 부하 조건
+
+| 구분          | 부하 수준 |
+|-------------| --- |
+| 정상 부하 테스트   | VU 1,000 |
+| 스트레스 부하 테스트 | VU 3,500 |
+
+### 성능 목표
+
+| 지표 | 목표값      |
+| --- |----------|
+| 상품 목록 조회 응답시간 (p95) | 500ms 이하 |
+| 주문 생성/결제 요청 실패율 | 0.1% 이하  |
+
+---
+
+### 2.2 시나리오 2 — 선착순 쿠폰 발급 (Spike Test)
+
+### 시나리오 목적
+
+- 이벤트성 트래픽에서 갑작스럽게 높은 요청이 집중되는 경우에도 선착순 쿠폰 발급 로직이 정상적으로 처리되는지 검증합니다.
+
+### 테스트 흐름
+
+```sql
+선착순 쿠폰 발급 요청 → 발급 성공 또는 실패 응답 처리
+```
+
+### 테스트 대상 API
+
+| 단계 | API | URI | 비고 |
 | --- | --- | --- | --- |
-| p95 응답시간 | ≤ 250 ms | **13 ms** | ✅ Pass |
-| 오류율 | < 1 % | **0 %** | ✅ Pass |
-| VU 최대 | 300 VU | 300 VU | – |
-| 최대 p95 응답시간  |  | 184 ms |  |
+| 1 | 쿠폰 발급 | `/api/v1/coupons/issueV2` | 선착순 발급 로직 적용 |
 
-> ![step19](./images/step19.png)
+### 테스트 데이터
 
-> 전체 요청 91 920 건(상품 87 843 / 주문 3 511 / 결제 3 433) 중 실패 0건, 비정상 로그 0건.
-> 
+- 쿠폰 데이터: 발급 수량 제한 적용 (예: 1000개)
+- 사용자 데이터: VU 고유 ID 기반으로 사용자 생성
 
----
+### 부하 조건
 
-## 7. 상세 결과 & 분석
+| 구분 | 부하 수준 |
+| --- | --- |
+| Spike Test | VU 3,500 |
 
-### 7.1 응답시간 분포
+### 성능 목표
 
-- p95 13.79ms(p90 10.59ms)로 목표했던 수치인 250ms보다 빠른 응답 결과를 확인
-    - 실제 응답 결과에 따라 목표값 재 설정 필요
-- 히트맵 분석 시 램프‑업·다운 시점에도 스파이크 없음.
-
-### 7.3 오류 및 예외
-
-- 테스트 기간 동안 `http_req_failed` 0 건.
-- 서버 로그에도 5xx / 4xx 공통 오류 미발견.
+| 지표 | 목표값 |
+| --- | --- |
+| 성공 발급 건수 | 발급 한도 내 정확한 수량 처리 |
+| 중복/오류 요청 비율 | 1% 이하 |
+| 시스템 장애 발생 없음 | 정상 처리 |
 
 ---
 
-## 8. 리스크 & 한계 (Limitations)
+## 3. 테스트 결과
 
-- 테스트 데이터(주문 JSON)와 사용자 플로우가 실제 고객 행동을 1:1로 반영하지 못함.
-- MacOS 로컬 도커 실행 환경 → CPU Throttling, 파일시스템 I/O 특성이 운영과 상이.
-    - 실제 운영 환경과 같지 않은 구성으로 진행된 테스트기 때문에 결과 지표는 단순 참고용으로 사용
+### 3.1 시나리오 1 - 상품 구매 프로세스 검증
+
+### 3.1.1 Load Test (VU 1,000)
+![step19-1-1.png](./images/step19-1-1.png)
+
+| 지표 | 결과 |
+| --- | --- |
+| 총 요청 수 | 244,777 |
+| 평균 RPS | 775.7 |
+| 평균 응답시간 | 4.89 ms |
+| p90 | 10.29 ms |
+| p95 | 15.11 ms |
+| 최대 응답시간 | 185.54 ms |
+| 에러율 | 0% |
+
+### 3.1.2 Stress Test (VU 3,500)
+![step19-1-1.png](./images/step19-1-2.png)
+![step19-1-1-1.png](./images/step19-1-2-1.png)
+
+| 지표 | 결과 |
+| --- | --- |
+| 총 요청 수 | 821,891 |
+| 평균 RPS | 1,140.5 |
+| 평균 응답시간 | 10.55 ms |
+| p90 | 10.74 ms |
+| p95 | 20.55 ms |
+| 최대 응답시간 | 1.12 sec |
+| 에러율 | 0% |
+
+### 3.1.3 테스트 결과 종합 분석
+
+- 예상보다 높은 부하에서도 안정적인 처리 성능이 확인됨.
+- 초기 가설 대비 충분한 성능 여유가 확인되었으며, **향후 부하를 추가 확대하는 한계점 테스트**가 가능함.
+- Redis 캐시 적용으로 데이터베이스 부하 감소 및 응답속도 향상 효과가 확인됨.
+- **캐시 예외 처리 및 데이터 무결성 보완 로직 추가 검토 필요**
 
 ---
+
+### 3.2 시나리오 2 - 선착순 쿠폰 발급 Spike Test
+
+![step19-2-1.png](./images/step19-2-1.png)
+![step19-2-2.png](./images/step19-2-2.png)
+
+| 지표 | 결과 |
+| --- | --- |
+| 총 요청 수 | 3,500 |
+| 평균 RPS | 121.6 |
+| 평균 응답시간 | 4.32 sec |
+| p90 | 12.01 sec |
+| p95 | 14.98 sec |
+| 최대 응답시간 | 28.01 sec |
+| 에러율 | 0% |
+
+### 3.2.1 테스트 결과 종합 분석
+
+- 모든 요청이 정상 처리되어 에러율은 0% 유지.
+- 그러나 **응답 지연이 상당히 심각하게 발생**, p95 15초, 최대 28초 측정.
+- 락 경합 및 동시성 제어 로직에서 응답 지연 누적 발생 가능성.
+- **락 충돌 최소화, 비동기 처리, Redis Lua 스크립트 활용 등 추가 최적화 필요**.
+
+---
+
+## 4. 종합 분석 및 결론
+
+- 전체 테스트 결과, **상품 구매 프로세스는 현재 설정된 부하 수준에서 안정적인 응답 성능 확보**가 확인됨.
+- **캐시 적용 시 성능 이득이 명확히 입증**되었으며, 캐시 안정성을 높이기 위한 보완 작업이 필요함.
+- 쿠폰 발급 시나리오에서는 **락 경합으로 인한 대기 시간 증가가 병목 지점으로 확인됨.**
+- 동시성 경쟁이 높은 기능에 대해서는 락 최소화 설계 및 트래픽 세분화 방안 마련이 필요함.
+- 향후 부하를 더 확대하는 한계점 테스트 및 병목 구간 상세 분석을 추가로 수행할 것을 권장함.
